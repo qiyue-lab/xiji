@@ -1,2 +1,27 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102a43"><title>登录 · 息迹</title><link rel="icon" href="/static/icon.svg"><link rel="stylesheet" href="/static/app.css"></head><body class="login-page"><main class="login-card"><a class="brand" href="/"><span class="brand-mark"><i></i><i></i><i></i></span><span><strong>息迹</strong><small>DIVIDEND JOURNAL</small></span></a><h1>欢迎回来</h1><p class="muted">输入本地访问密码，继续管理你的股息记录。</p>{% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}{% if ok %}<div class="flash flash-success">{{ ok }}</div>{% endif %}<form method="post" action="/login"><div class="field"><label>访问密码</label><input type="password" name="password" required autofocus autocomplete="current-password"></div><div class="form-actions"><button class="button button-primary" type="submit">登录</button></div></form><p class="donut-note">这是单用户本地应用，没有公开注册入口。</p></main></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <title>登录 · 息迹</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/app.css?v=3">
+</head>
+<body class="login-page">
+<main class="login-card">
+  <a class="brand" href="/"><span class="brand-mark"><i></i><i></i><i></i></span><span><strong>息迹</strong><small>DIVIDEND JOURNAL</small></span></a>
+  <h1>欢迎回来</h1>
+  <p class="muted">输入登录账号和密码，继续管理你的股息记录。</p>
+  {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+  {% if ok %}<div class="flash flash-success">{{ ok }}</div>{% endif %}
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{ next_path }}">
+    <div class="field"><label for="username">登录账号</label><input id="username" name="username" value="{{ username }}" required autofocus autocomplete="username" maxlength="64"></div>
+    <div class="field"><label for="password">登录密码</label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
+    <div class="form-actions"><button class="button button-primary" type="submit">登录</button></div>
+  </form>
+  <p class="donut-note">这是单用户应用，没有公开注册入口。</p>
+</main>
+</body>
+</html>

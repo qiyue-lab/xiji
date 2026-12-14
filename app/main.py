@@ -182,19 +182,32 @@ def service_worker():
 def login_page(request: Request):
     with connect() as conn:
         if not get_setting(conn, "admin_password"):
-            return go("/", "当前为本地模式，可在设置中启用密码")
-    return render(request, "login.html")
+            return go("/", "当前为本地模式，可在设置中启用登录保护")
+        username = get_setting(conn, "admin_username") or "admin"
+    next_path = request.query_params.get("next", "/")
+    if not next_path.startswith("/") or next_path.startswith("//"):
+        next_path = "/"
+    return render(request, "login.html", username=username, next_path=next_path)
 
 
 @app.post("/login")
 async def login(request: Request):
     form = await request.form()
+    username = str(form.get("username", "")).strip()
     with connect() as conn:
+        expected_username = get_setting(conn, "admin_username") or "admin"
         encoded = get_setting(conn, "admin_password")
-    if not encoded or not verify_password(str(form.get("password", "")), encoded):
-        return go("/login", error="密码不正确")
-    request.session["user"] = "admin"
-    return go("/", "欢迎回来")
+    username_ok = secrets.compare_digest(
+        username.encode("utf-8"), expected_username.encode("utf-8")
+    )
+    password_ok = bool(encoded) and verify_password(str(form.get("password", "")), encoded)
+    if not username_ok or not password_ok:
+        return go("/login", error="账号或密码不正确")
+    request.session["user"] = expected_username
+    next_path = str(form.get("next", "/"))
+    if not next_path.startswith("/") or next_path.startswith("//"):
+        next_path = "/"
+    return go(next_path, "欢迎回来")
 
 
 @app.post("/logout")
@@ -356,7 +369,7 @@ def analysis(request: Request):
 def settings_page(request: Request):
     with connect() as conn:
         expenses = conn.execute("SELECT * FROM expenses ORDER BY id").fetchall()
-        settings = {key: get_setting(conn, key) for key in ("fx_CNY", "fx_HKD", "fx_USD", "admin_password")}
+        settings = {key: get_setting(conn, key) for key in ("fx_CNY", "fx_HKD", "fx_USD", "admin_username", "admin_password")}
         counts = {
             table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in ("securities", "transactions", "dividend_plans", "receipts", "expenses")
@@ -615,15 +628,21 @@ async def update_rates(request: Request):
 async def update_password(request: Request):
     form = await request.form()
     try:
+        username = str(form.get("username", "")).strip()
         password = str(form.get("password", ""))
         confirmation = str(form.get("confirmation", ""))
+        if not username:
+            raise ValueError("登录账号不能为空")
+        if len(username) > 64:
+            raise ValueError("登录账号不能超过 64 个字符")
         if password != confirmation:
             raise ValueError("两次输入的密码不一致")
         encoded = hash_password(password)
         with transaction() as conn:
+            set_setting(conn, "admin_username", username)
             set_setting(conn, "admin_password", encoded)
-        request.session["user"] = "admin"
-        return go("/settings", "访问密码已启用；部署前请保持开启")
+        request.session["user"] = username
+        return go("/settings", "登录账号和密码已更新")
     except ValueError as exc:
         return go("/settings", error=str(exc))
 
@@ -633,7 +652,7 @@ def clear_password(request: Request):
     with transaction() as conn:
         set_setting(conn, "admin_password", "")
     request.session.clear()
-    return go("/settings", "访问密码已关闭，仅建议本机使用")
+    return go("/settings", "登录保护已关闭，仅建议本机使用")
 
 
 @app.post("/settings/demo")

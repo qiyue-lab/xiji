@@ -110,6 +110,7 @@ DEFAULT_SETTINGS = {
     "fx_CNY": "1",
     "fx_HKD": "1",
     "fx_USD": "1",
+    "admin_username": "admin",
     "admin_password": "",
     "demo_mode": "0",
 }

@@ -120,16 +120,30 @@ def test_seeded_demo_pages(tmp_path, monkeypatch):
         assert "今年预计净股息" in dashboard
 
 
-def test_password_and_backup(client):
-    response = client.post("/settings/password", data={"password": "local-pass-123", "confirmation": "local-pass-123"})
+def test_login_and_backup(client):
+    response = client.post("/settings/password", data={
+        "username": "admin", "password": "admin", "confirmation": "admin",
+    })
     assert response.status_code == 303
     client.post("/logout")
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"].startswith("/login")
-    assert "密码不正确" in client.post("/login", data={"password": "wrong"}, follow_redirects=True).text
-    response = client.post("/login", data={"password": "local-pass-123"}, follow_redirects=False)
+    login_page = client.get("/login")
+    assert 'name="username"' in login_page.text
+    assert 'name="password"' in login_page.text
+    assert "账号或密码不正确" in client.post(
+        "/login", data={"username": "wrong", "password": "admin"}, follow_redirects=True
+    ).text
+    assert "账号或密码不正确" in client.post(
+        "/login", data={"username": "admin", "password": "wrong"}, follow_redirects=True
+    ).text
+    response = client.post(
+        "/login", data={"username": "admin", "password": "admin", "next": "/holdings"},
+        follow_redirects=False,
+    )
     assert response.status_code == 303
+    assert response.headers["location"].startswith("/holdings")
     response = client.get("/settings/backup")
     assert response.status_code == 200
     assert response.content.startswith(b"SQLite format 3")

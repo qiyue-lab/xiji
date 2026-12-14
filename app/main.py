@@ -469,13 +469,37 @@ async def add_security(request: Request):
 async def update_security(item_id: int, request: Request):
     form = await request.form()
     try:
+        current_price = as_float(form, "current_price")
+        if current_price < 0:
+            raise ValueError("现价不能为负数")
+        broker_unrealized = str(form.get("broker_unrealized", "")).strip()
+        valuation_date = str(form.get("broker_valuation_date", "")).strip()
+        if valuation_date:
+            as_date(form, "broker_valuation_date")
         with transaction() as conn:
+            existing = conn.execute("SELECT * FROM securities WHERE id=?", (item_id,)).fetchone()
+            if not existing:
+                raise ValueError("证券不存在")
+            broker_cost = existing["broker_cost"]
+            if form.get("clear_broker_cost"):
+                broker_cost = None
+                valuation_date = ""
+            elif broker_unrealized:
+                positions = get_positions(conn, include_zero=True)
+                position = next((item for item in positions if item["id"] == item_id), None)
+                if not position or position["shares"] <= 0:
+                    raise ValueError("当前没有持仓，不能按浮动盈亏反推券商成本")
+                broker_cost = round(position["shares"] * current_price - float(broker_unrealized), 6)
+                if broker_cost < 0:
+                    raise ValueError("浮动盈亏超过持仓市值，无法得到有效的券商成本")
+                valuation_date = valuation_date or today().isoformat()
             conn.execute(
-                "UPDATE securities SET current_price=?, industry=?, roe=?, notes=? WHERE id=?",
-                (as_float(form, "current_price"), str(form.get("industry", "")),
+                "UPDATE securities SET current_price=?, broker_cost=?, broker_valuation_date=?, "
+                "industry=?, roe=?, notes=? WHERE id=?",
+                (current_price, broker_cost, valuation_date, str(form.get("industry", "")),
                  as_float(form, "roe"), str(form.get("notes", "")), item_id),
             )
-        return go("/securities", "证券资料已更新")
+        return go("/securities", "证券资料与估值口径已更新")
     except (ValueError, sqlite3.IntegrityError) as exc:
         return go("/securities", error=str(exc))
 

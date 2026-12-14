@@ -121,14 +121,34 @@ def parse_statement(content: bytes) -> dict[str, Any]:
                         if len(row) < len(headers) or not _text(row[index["证券代码"]]):
                             continue
                         market, currency = _market(_text(row[index["交易市场"]]))
+                        shares = _number(row[index["持仓数量"]])
+                        current_price = _number(row[index["市价"]])
+                        cost_price = _number(row[index["成本价"]])
+                        value_header = next(
+                            (name for name in ("市值", "期末市值", "持仓市值") if name in index), None
+                        )
+                        pnl_header = next(
+                            (name for name in ("盈亏", "持仓盈亏", "浮动盈亏") if name in index), None
+                        )
+                        market_value = (
+                            _number(row[index[value_header]]) if value_header else shares * current_price
+                        )
+                        unrealized = _number(row[index[pnl_header]]) if pnl_header else None
+                        broker_cost = round(
+                            market_value - unrealized if unrealized is not None else shares * cost_price,
+                            6,
+                        )
                         summaries.append({
                             "symbol": _text(row[index["证券代码"]]).upper(),
                             "name": _text(row[index["证券名称"]]),
                             "market": market,
                             "currency": currency,
-                            "shares": _number(row[index["持仓数量"]]),
-                            "current_price": _number(row[index["市价"]]),
-                            "cost_price": _number(row[index["成本价"]]),
+                            "shares": shares,
+                            "current_price": current_price,
+                            "cost_price": cost_price,
+                            "market_value": round(market_value, 6),
+                            "unrealized": unrealized,
+                            "broker_cost": broker_cost,
                         })
                 elif {"发生日期", "买卖类别", "证券代码", "总发生金额"}.issubset(headers):
                     index = {name: headers.index(name) for name in headers}
@@ -165,6 +185,7 @@ def parse_statement(content: bytes) -> dict[str, Any]:
         securities[item["symbol"]] = {
             "symbol": item["symbol"], "name": item["name"], "market": item["market"],
             "currency": item["currency"], "current_price": item["current_price"],
+            "broker_cost": item["broker_cost"], "broker_valuation_date": range_end,
         }
     for flow in flows:
         if flow["category"] not in SUPPORTED_CATEGORIES:
@@ -172,6 +193,7 @@ def parse_statement(content: bytes) -> dict[str, Any]:
         securities.setdefault(flow["symbol"], {
             "symbol": flow["symbol"], "name": flow["name"], "market": "A",
             "currency": "CNY", "current_price": 0.0,
+            "broker_cost": None, "broker_valuation_date": "",
         })
 
     groups: list[dict[str, Any]] = []
@@ -394,11 +416,16 @@ def import_statement(
     securities = [item for item in payload["securities"] if item["symbol"] in symbols]
     for item in securities:
         conn.execute(
-            "INSERT INTO securities(symbol,name,market,currency,current_price,notes) VALUES (?,?,?,?,?,?) "
+            "INSERT INTO securities(symbol,name,market,currency,current_price,broker_cost,"
+            "broker_valuation_date,notes) VALUES (?,?,?,?,?,?,?,?) "
             "ON CONFLICT(market,symbol) DO UPDATE SET name=excluded.name, "
-            "current_price=CASE WHEN excluded.current_price>0 THEN excluded.current_price ELSE securities.current_price END",
+            "current_price=CASE WHEN excluded.current_price>0 THEN excluded.current_price ELSE securities.current_price END, "
+            "broker_cost=COALESCE(excluded.broker_cost,securities.broker_cost), "
+            "broker_valuation_date=CASE WHEN excluded.broker_cost IS NOT NULL "
+            "THEN excluded.broker_valuation_date ELSE securities.broker_valuation_date END",
             (item["symbol"], item["name"], item["market"], item["currency"],
-             item["current_price"], "由东方财富 PDF 对账单导入"),
+             item["current_price"], item.get("broker_cost"), item.get("broker_valuation_date", ""),
+             "由东方财富 PDF 对账单导入"),
         )
     security_ids = {
         row["symbol"]: row["id"] for row in conn.execute(

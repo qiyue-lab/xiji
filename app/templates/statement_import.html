@@ -45,9 +45,9 @@
 {% endif %}
 
 <section class="card mt">
-  <div class="card-header"><div><h2>期末持仓汇总</h2><p>用于创建证券资料和反推期初持仓；市价会更新到证券资料库</p></div></div>
-  <div class="table-wrap"><table><thead><tr><th>证券</th><th>期末持仓</th><th>市价</th><th>成本价</th><th>期末市值</th></tr></thead><tbody>
-  {% for item in payload.summaries %}<tr><td><strong>{{ item.name }}</strong><br><small>{{ item.symbol }} · {{ MARKETS[item.market] }}</small></td><td class="number-cell">{{ item.shares|money(0) }}</td><td class="number-cell">¥{{ item.current_price|money(3) }}</td><td class="number-cell">¥{{ item.cost_price|money(3) }}</td><td class="number-cell">¥{{ (item.shares * item.current_price)|money }}</td></tr>{% endfor %}
+  <div class="card-header"><div><h2>期末持仓汇总</h2><p>用于创建证券资料和反推期初持仓；市价、券商成本与估值日期会更新到证券资料库</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th>证券</th><th>期末持仓</th><th>市价</th><th>券商成本价</th><th>期末市值</th><th>持仓盈亏</th></tr></thead><tbody>
+  {% for item in payload.summaries %}<tr><td><strong>{{ item.name }}</strong><br><small>{{ item.symbol }} · {{ MARKETS[item.market] }}</small></td><td class="number-cell">{{ item.shares|money(0) }}</td><td class="number-cell">¥{{ item.current_price|money(3) }}</td><td class="number-cell">¥{{ item.cost_price|money(3) }}</td><td class="number-cell">¥{{ item.get('market_value', item.shares * item.current_price)|money }}</td><td class="number-cell {{ 'positive' if item.get('unrealized', 0) >= 0 else 'negative' }}">{% if item.get('unrealized') is not none %}¥{{ item.unrealized|money }}{% else %}—{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 

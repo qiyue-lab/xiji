@@ -78,15 +78,25 @@ def get_positions(conn: sqlite3.Connection, include_zero: bool = False) -> list[
         price = float(security["current_price"])
         rate = fx_rate(conn, security["currency"])
         market_value = position["shares"] * price
-        unrealized = market_value - position["cost"]
+        book_cost = position["cost"]
+        book_unrealized = market_value - book_cost
+        has_broker_cost = security["broker_cost"] is not None and position["shares"] > 0
+        valuation_cost = float(security["broker_cost"]) if has_broker_cost else book_cost
+        unrealized = market_value - valuation_cost
         result.append({
             **dict(security),
             **position,
             "market_value": market_value,
             "market_value_cny": market_value * rate,
-            "cost_cny": position["cost"] * rate,
+            "cost_cny": book_cost * rate,
+            "valuation_cost": valuation_cost,
+            "valuation_cost_cny": valuation_cost * rate,
+            "average_cost": valuation_cost / position["shares"] if position["shares"] else 0,
+            "book_average_cost": position["average_cost"],
+            "book_unrealized": book_unrealized,
+            "has_broker_cost": has_broker_cost,
             "unrealized": unrealized,
-            "unrealized_pct": unrealized / position["cost"] * 100 if position["cost"] else 0,
+            "unrealized_pct": unrealized / valuation_cost * 100 if valuation_cost else 0,
             "fx_rate": rate,
         })
     return result
@@ -139,7 +149,7 @@ def dividend_summary(conn: sqlite3.Connection, year: int | None = None) -> dict:
         pending.append({**dict(plan), **estimate, "net_cny": amount})
 
     positions = get_positions(conn)
-    total_cost = sum(p["cost_cny"] for p in positions)
+    total_cost = sum(p["valuation_cost_cny"] for p in positions)
     total_value = sum(p["market_value_cny"] for p in positions)
     future = [p for p in pending if p["pay_date"] >= today().isoformat()]
     future.sort(key=lambda p: p["pay_date"])

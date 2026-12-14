@@ -149,11 +149,72 @@ def test_login_and_backup(client):
     assert response.content.startswith(b"SQLite format 3")
 
 
+def test_broker_valuation_matches_exact_profit_and_loss(client):
+    security_id = add_security(client)
+    response = add_buy(client, security_id, shares=3700)
+    assert response.status_code == 303
+    response = client.post(f"/securities/{security_id}/update", data={
+        "current_price": "8.49", "broker_unrealized": "-1775.14",
+        "broker_valuation_date": "2026-12-14", "industry": "银行", "roe": "10", "notes": "",
+    })
+    assert response.status_code == 303
+    with connect() as conn:
+        position = get_positions(conn)[0]
+        assert position["shares"] == pytest.approx(3700)
+        assert position["market_value"] == pytest.approx(31413)
+        assert position["valuation_cost"] == pytest.approx(33188.14)
+        assert position["average_cost"] == pytest.approx(33188.14 / 3700)
+        assert position["unrealized"] == pytest.approx(-1775.14)
+        assert position["book_average_cost"] == pytest.approx(37001 / 3700)
+        assert position["has_broker_cost"]
+    holdings = client.get("/holdings").text
+    assert "-1,775.14" in holdings
+    assert "券商口径" in holdings
+    assert "交易成本" in holdings
+
+    response = client.post(f"/securities/{security_id}/update", data={
+        "current_price": "9", "broker_unrealized": "", "broker_valuation_date": "2026-12-14",
+        "industry": "银行", "roe": "10", "notes": "",
+    })
+    assert response.status_code == 303
+    with connect() as conn:
+        position = get_positions(conn)[0]
+        assert position["valuation_cost"] == pytest.approx(33188.14)
+        assert position["unrealized"] == pytest.approx(111.86)
+
+    client.post(f"/securities/{security_id}/update", data={
+        "current_price": "9", "broker_unrealized": "", "clear_broker_cost": "1",
+        "industry": "银行", "roe": "10", "notes": "",
+    })
+    with connect() as conn:
+        position = get_positions(conn)[0]
+        assert not position["has_broker_cost"]
+        assert position["unrealized"] == pytest.approx(33300 - 37001)
+
+def test_existing_database_gains_broker_valuation_columns(tmp_path, monkeypatch):
+    path = tmp_path / "legacy.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "CREATE TABLE securities ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, name TEXT NOT NULL, "
+            "market TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'CNY', "
+            "current_price REAL NOT NULL DEFAULT 0, industry TEXT NOT NULL DEFAULT '', "
+            "roe REAL NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', "
+            "is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+            "UNIQUE(market,symbol))"
+        )
+    monkeypatch.setenv("DIVIDEND_DB", str(path))
+    init_db()
+    with connect() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(securities)")}
+        assert {"broker_cost", "broker_valuation_date"}.issubset(columns)
+
+
 def sample_statement_payload():
     return {
         "broker": "东方财富证券", "range_start": "2026-07-01", "range_end": "2026-12-14",
-        "securities": [{"symbol": "601229", "name": "测试银行", "market": "A", "currency": "CNY", "current_price": 10}],
-        "summaries": [{"symbol": "601229", "name": "测试银行", "market": "A", "shares": 80, "current_price": 10, "cost_price": 9}],
+        "securities": [{"symbol": "601229", "name": "测试银行", "market": "A", "currency": "CNY", "current_price": 10, "broker_cost": 720, "broker_valuation_date": "2026-12-14"}],
+        "summaries": [{"symbol": "601229", "name": "测试银行", "market": "A", "shares": 80, "current_price": 10, "cost_price": 9, "market_value": 800, "unrealized": 80, "broker_cost": 720}],
         "warnings": [], "ignored_count": 0,
         "counts": {"securities": 1, "opening": 1, "transactions": 1, "receipts": 1, "taxes": 1, "ignored": 0},
         "groups": [
@@ -199,6 +260,8 @@ def test_statement_preview_confirm_and_duplicate_protection(client, monkeypatch)
         assert conn.execute("SELECT COUNT(*) FROM statement_entries").fetchone()[0] == 4
         positions = get_positions(conn)
         assert positions[0]["shares"] == pytest.approx(80)
+        assert positions[0]["valuation_cost"] == pytest.approx(720)
+        assert positions[0]["unrealized"] == pytest.approx(80)
     with transaction() as conn:
         duplicate = import_statement(conn, sample_statement_payload(), ["open-1", "trade-1", "receipt-1"])
     assert duplicate["added"] == 0

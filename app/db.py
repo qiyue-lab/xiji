@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS securities (
     market TEXT NOT NULL CHECK (market IN ('A', 'HK', 'US', 'FUND')),
     currency TEXT NOT NULL DEFAULT 'CNY',
     current_price REAL NOT NULL DEFAULT 0 CHECK (current_price >= 0),
+    broker_cost REAL CHECK (broker_cost IS NULL OR broker_cost >= 0),
+    broker_valuation_date TEXT NOT NULL DEFAULT '',
     industry TEXT NOT NULL DEFAULT '',
     roe REAL NOT NULL DEFAULT 0,
     notes TEXT NOT NULL DEFAULT '',
@@ -144,6 +146,18 @@ def transaction() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     with transaction() as conn:
         conn.executescript(SCHEMA)
+        security_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(securities)").fetchall()
+        }
+        if "broker_cost" not in security_columns:
+            conn.execute(
+                "ALTER TABLE securities ADD COLUMN broker_cost REAL "
+                "CHECK (broker_cost IS NULL OR broker_cost >= 0)"
+            )
+        if "broker_valuation_date" not in security_columns:
+            conn.execute(
+                "ALTER TABLE securities ADD COLUMN broker_valuation_date TEXT NOT NULL DEFAULT ''"
+            )
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",

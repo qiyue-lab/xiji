@@ -2,15 +2,15 @@
 {% from "components.html" import empty_state, security_options %}
 {% block title %}我的持仓{% endblock %}
 {% block content %}
-<div class="page-heading"><div><span class="eyebrow">PORTFOLIO</span><h1>我的持仓</h1><p>由买卖记录自动计算数量、移动加权成本与浮动盈亏。现价在证券资料库中手工维护。</p></div><div class="page-actions"><a class="button button-secondary" href="/transactions">全部交易</a><a class="button button-primary" href="/securities">添加证券</a></div></div>
+<div class="page-heading"><div><span class="eyebrow">PORTFOLIO</span><h1>我的持仓</h1><p>优先按券商持仓成本展示浮动盈亏，同时保留交易流水的移动加权成本。现价和券商估值可在证券资料库维护。</p></div><div class="page-actions"><a class="button button-secondary" href="/transactions">全部交易</a><a class="button button-primary" href="/securities">维护估值</a></div></div>
 
 {% if positions %}
 {% set total_value = positions|sum(attribute='market_value_cny') %}
-{% set total_cost = positions|sum(attribute='cost_cny') %}
+{% set total_cost = positions|sum(attribute='valuation_cost_cny') %}
 <div class="grid grid-3">
   <div class="card stat-card"><div class="stat-label">总持仓市值</div><strong>¥{{ total_value|money }}</strong><small>按手工汇率折算</small></div>
-  <div class="card stat-card"><div class="stat-label">持仓总成本</div><strong>¥{{ total_cost|money }}</strong><small>买入费用计入成本</small></div>
-  <div class="card stat-card"><div class="stat-label">整体浮动盈亏</div><strong class="{{ 'positive' if total_value-total_cost >= 0 else 'negative' }}">¥{{ (total_value-total_cost)|money }}</strong><small>不含已实现的卖出盈亏</small></div>
+  <div class="card stat-card"><div class="stat-label">持仓总成本</div><strong>¥{{ total_cost|money }}</strong><small>优先采用券商成本，否则按交易流水</small></div>
+  <div class="card stat-card"><div class="stat-label">整体浮动盈亏</div><strong class="{{ 'positive' if total_value-total_cost >= 0 else 'negative' }}">¥{{ (total_value-total_cost)|money }}</strong><small>按当前估值口径，不含已实现盈亏</small></div>
 </div>
 {% endif %}
 
@@ -30,10 +30,10 @@
 <div class="card">
   <div class="card-header"><div><h2>当前持仓</h2><p>{{ positions|length }} 只证券</p></div></div>
   {% if positions %}
-  <div class="table-wrap desktop-table"><table><thead><tr><th>证券</th><th>持有数量</th><th>平均成本</th><th>当前价格</th><th>市值（原币）</th><th>浮动盈亏</th></tr></thead><tbody>
-  {% for item in positions %}<tr><td><div class="cell-title"><span class="security-avatar">{{ item.name[:1] }}</span><div><strong>{{ item.name }}</strong><small>{{ MARKETS[item.market] }} · {{ item.symbol }}</small></div></div></td><td class="number-cell">{{ item.shares|money(2) }}</td><td class="number-cell">{{ item.average_cost|money(3) }} {{ item.currency }}</td><td class="number-cell">{{ item.current_price|money(3) }} {{ item.currency }}</td><td class="number-cell">{{ item.market_value|money }} {{ item.currency }}</td><td class="number-cell {{ 'positive' if item.unrealized >= 0 else 'negative' }}">{{ item.unrealized|money }}<br><small>{{ item.unrealized_pct|percent }}</small></td></tr>{% endfor %}
+  <div class="table-wrap desktop-table"><table><thead><tr><th>证券</th><th>持有数量</th><th>估值成本</th><th>当前价格</th><th>市值（原币）</th><th>浮动盈亏</th></tr></thead><tbody>
+  {% for item in positions %}<tr><td><div class="cell-title"><span class="security-avatar">{{ item.name[:1] }}</span><div><strong>{{ item.name }}</strong><small>{{ MARKETS[item.market] }} · {{ item.symbol }}</small></div></div></td><td class="number-cell">{{ item.shares|money(2) }}</td><td class="number-cell">{{ item.average_cost|money(3) }} {{ item.currency }}{% if item.has_broker_cost %}<br><small>交易成本 {{ item.book_average_cost|money(3) }}</small>{% endif %}</td><td class="number-cell">{{ item.current_price|money(3) }} {{ item.currency }}</td><td class="number-cell">{{ item.market_value|money }} {{ item.currency }}</td><td class="number-cell {{ 'positive' if item.unrealized >= 0 else 'negative' }}">{{ item.unrealized|money }}<br><small>{{ item.unrealized_pct|percent }} · {{ '券商口径' if item.has_broker_cost else '交易口径' }}{% if item.has_broker_cost and item.broker_valuation_date %} · {{ item.broker_valuation_date }}{% endif %}</small></td></tr>{% endfor %}
   </tbody></table></div>
-  <div class="mobile-records">{% for item in positions %}<div class="record-card"><div class="record-head"><div><strong>{{ item.name }}</strong><small>{{ item.symbol }} · {{ MARKETS[item.market] }}</small></div><span class="badge">{{ item.currency }}</span></div><div class="record-grid"><div><small>持有数量</small><strong>{{ item.shares|money(2) }}</strong></div><div><small>市值</small><strong>{{ item.market_value|money }}</strong></div><div><small>平均成本</small><strong>{{ item.average_cost|money(3) }}</strong></div><div><small>浮动盈亏</small><strong class="{{ 'positive' if item.unrealized >= 0 else 'negative' }}">{{ item.unrealized|money }}</strong></div></div></div>{% endfor %}</div>
+  <div class="mobile-records">{% for item in positions %}<div class="record-card"><div class="record-head"><div><strong>{{ item.name }}</strong><small>{{ item.symbol }} · {{ MARKETS[item.market] }}</small></div><span class="badge">{{ item.currency }}</span></div><div class="record-grid"><div><small>持有数量</small><strong>{{ item.shares|money(2) }}</strong></div><div><small>市值</small><strong>{{ item.market_value|money }}</strong></div><div><small>估值成本</small><strong>{{ item.average_cost|money(3) }}</strong>{% if item.has_broker_cost %}<small>交易成本 {{ item.book_average_cost|money(3) }}</small>{% endif %}</div><div><small>浮动盈亏</small><strong class="{{ 'positive' if item.unrealized >= 0 else 'negative' }}">{{ item.unrealized|money }}</strong><small>{{ '券商口径' if item.has_broker_cost else '交易口径' }}</small></div></div></div>{% endfor %}</div>
   {% else %}{{ empty_state("还没有有效持仓", "添加一笔买入交易后，持仓会自动出现在这里。", "/transactions", "记录交易") }}{% endif %}
 </div>
 {% endblock %}

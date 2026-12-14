@@ -10,6 +10,11 @@ def _float(row: dict, key: str, default: float = 0.0) -> float:
     return float(value) if str(value).strip() else default
 
 
+def _optional_float(row: dict, key: str) -> float | None:
+    value = row.get(key, "")
+    return float(value) if str(value).strip() else None
+
+
 def _security_id(conn: sqlite3.Connection, row: dict) -> int:
     result = conn.execute(
         "SELECT id FROM securities WHERE symbol = ? AND market = ?",
@@ -33,13 +38,17 @@ def import_csv(conn: sqlite3.Connection, kind: str, content: bytes) -> int:
         row = {str(k).strip(): (v or "").strip() for k, v in row.items() if k}
         if kind == "securities":
             conn.execute(
-                "INSERT INTO securities(symbol, name, market, currency, current_price, industry, roe, notes) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "INSERT INTO securities(symbol, name, market, currency, current_price, broker_cost, "
+                "broker_valuation_date, industry, roe, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(market, symbol) DO UPDATE SET name=excluded.name, "
                 "currency=excluded.currency, current_price=excluded.current_price, "
+                "broker_cost=COALESCE(excluded.broker_cost,securities.broker_cost), "
+                "broker_valuation_date=CASE WHEN excluded.broker_cost IS NOT NULL "
+                "THEN excluded.broker_valuation_date ELSE securities.broker_valuation_date END, "
                 "industry=excluded.industry, roe=excluded.roe, notes=excluded.notes",
                 (row["symbol"].upper(), row["name"], row["market"].upper(),
                  row.get("currency", "CNY").upper(), _float(row, "current_price"),
+                 _optional_float(row, "broker_cost"), row.get("broker_valuation_date", ""),
                  row.get("industry", ""), _float(row, "roe"), row.get("notes", "")),
             )
         elif kind == "transactions":
@@ -101,7 +110,7 @@ def import_csv(conn: sqlite3.Connection, kind: str, content: bytes) -> int:
 
 
 CSV_HEADERS = {
-    "securities": ["symbol", "name", "market", "currency", "current_price", "industry", "roe", "notes"],
+    "securities": ["symbol", "name", "market", "currency", "current_price", "broker_cost", "broker_valuation_date", "industry", "roe", "notes"],
     "transactions": ["symbol", "market", "traded_on", "side", "shares", "price", "fee", "note"],
     "plans": ["symbol", "market", "title", "ex_date", "record_date", "pay_date", "cash_per_share", "tax_rate", "note"],
     "receipts": ["symbol", "market", "received_on", "shares", "gross_amount", "tax_amount", "net_amount", "note"],
@@ -114,7 +123,7 @@ def export_csv(conn: sqlite3.Connection, kind: str) -> bytes:
     if not headers:
         raise ValueError("不支持的导出类型")
     queries = {
-        "securities": "SELECT symbol,name,market,currency,current_price,industry,roe,notes FROM securities ORDER BY market,symbol",
+        "securities": "SELECT symbol,name,market,currency,current_price,broker_cost,broker_valuation_date,industry,roe,notes FROM securities ORDER BY market,symbol",
         "transactions": "SELECT s.symbol,s.market,t.traded_on,t.side,t.shares,t.price,t.fee,t.note FROM transactions t JOIN securities s ON s.id=t.security_id ORDER BY t.traded_on,t.id",
         "plans": "SELECT s.symbol,s.market,p.title,p.ex_date,p.record_date,p.pay_date,p.cash_per_share,p.tax_rate,p.note FROM dividend_plans p JOIN securities s ON s.id=p.security_id ORDER BY p.pay_date,p.id",
         "receipts": "SELECT s.symbol,s.market,r.received_on,r.shares,r.gross_amount,r.tax_amount,r.net_amount,r.note FROM receipts r JOIN securities s ON s.id=r.security_id ORDER BY r.received_on,r.id",

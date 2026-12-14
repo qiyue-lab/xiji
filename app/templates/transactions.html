@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "components.html" import security_options %}
+{% block title %}交易记录{% endblock %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">TRANSACTIONS</span><h1>交易记录</h1><p>持仓完全由交易流水推导，避免“持仓”和“交易”两处数据不一致。</p></div><div class="page-actions"><a class="button button-secondary" href="/holdings">查看持仓</a></div></div>
+<details class="form-panel" open><summary>新增交易</summary><div class="form-body">
+<form method="post" action="/transactions/add"><div class="form-grid">
+<div class="field"><label>证券</label><select name="security_id" required>{{ security_options(securities) }}</select></div>
+<div class="field"><label>交易日期</label><input type="date" name="traded_on" value="{{ today }}" required></div>
+<div class="field"><label>方向</label><select name="side"><option value="BUY">买入</option><option value="SELL">卖出</option></select></div>
+<div class="field"><label>数量</label><input type="number" name="shares" min="0.0001" step="0.0001" required></div>
+<div class="field"><label>成交价格</label><input type="number" name="price" min="0" step="0.0001" required></div>
+<div class="field"><label>费用</label><input type="number" name="fee" min="0" step="0.01" value="0"></div>
+<div class="field field-full"><label>备注</label><input name="note" placeholder="例如：定投、分红再投入"></div>
+</div><div class="form-actions"><button class="button button-primary" type="submit">保存交易</button><a class="button button-secondary" href="/csv-template/transactions">下载 CSV 模板</a></div></form>
+</div></details>
+<div class="card"><div class="card-header"><div><h2>全部流水</h2><p>共 {{ rows|length }} 笔，按日期倒序</p></div></div>
+{% if rows %}<div class="table-wrap desktop-table"><table><thead><tr><th>日期</th><th>证券</th><th>方向</th><th>数量</th><th>价格</th><th>费用</th><th>备注</th><th></th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.traded_on }}</td><td><strong>{{ row.name }}</strong><br><small>{{ row.symbol }} · {{ MARKETS[row.market] }}</small></td><td><span class="badge {{ 'badge-red' if row.side == 'BUY' else 'badge-teal' }}">{{ '买入' if row.side == 'BUY' else '卖出' }}</span></td><td class="number-cell">{{ row.shares|money(2) }}</td><td class="number-cell">{{ row.price|money(3) }} {{ row.currency }}</td><td>{{ row.fee|money }}</td><td>{{ row.note or '—' }}</td><td><form method="post" action="/delete/transaction/{{ row.id }}" data-confirm="确认删除这笔交易？持仓将重新计算。"><button class="button-link" type="submit">删除</button></form></td></tr>{% endfor %}
+</tbody></table></div><div class="mobile-records">{% for row in rows %}<div class="record-card"><div class="record-head"><div><strong>{{ row.name }}</strong><small>{{ row.traded_on }}</small></div><span class="badge {{ 'badge-red' if row.side == 'BUY' else 'badge-teal' }}">{{ '买入' if row.side == 'BUY' else '卖出' }}</span></div><div class="record-grid"><div><small>数量</small><strong>{{ row.shares|money(2) }}</strong></div><div><small>价格</small><strong>{{ row.price|money(3) }} {{ row.currency }}</strong></div></div><div class="record-actions"><form method="post" action="/delete/transaction/{{ row.id }}" data-confirm="确认删除这笔交易？"><button class="button-link" type="submit">删除记录</button></form></div></div>{% endfor %}</div>
+{% else %}<p class="muted">尚无交易记录。</p>{% endif %}</div>
+{% endblock %}

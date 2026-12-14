@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}对账单导入{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><span class="eyebrow">LOCAL PDF IMPORT</span><h1>对账单导入</h1><p>支持东方财富证券“股票明细对账单”。PDF 仅在当前进程内解析，确认前不会写入业务数据。</p></div>
+  {% if payload %}<div class="page-actions"><a class="button button-secondary" href="/import/statement">取消本次导入</a></div>{% endif %}
+</div>
+
+{% if not payload %}
+<div class="grid grid-main">
+  <section class="card">
+    <div class="card-header"><div><h2>上传 PDF 对账单</h2><p>先解析和预览，再由你决定哪些记录入库</p></div><span class="badge badge-teal">本地处理</span></div>
+    <form method="post" action="/import/statement/preview" enctype="multipart/form-data">
+      <div class="upload-panel">
+        <div class="field"><label>东方财富证券股票明细对账单</label><input type="file" name="file" accept=".pdf,application/pdf" required><small>文字型 PDF，最大 20MB、100 页；加密文件和扫描图片暂不支持</small></div>
+        <span class="file-name" data-file-name>尚未选择文件</span>
+      </div>
+      <div class="form-actions"><button class="button button-primary" type="submit">解析并预览</button><small>不会上传第三方服务，也不会保存原始 PDF</small></div>
+    </form>
+  </section>
+  <section class="card">
+    <div class="card-header"><div><h2>导入规则</h2><p>避免把对账单机械转换成错误流水</p></div></div>
+    <ol class="import-rules">
+      <li><strong>期初持仓</strong><span>按期末持仓减去区间净交易反推，日期取查询开始日前一天。</span></li>
+      <li><strong>交易费用</strong><span>手续费、印花税和过户费合并为交易费用。</span></li>
+      <li><strong>红利与扣税</strong><span>差异扣税归集到此前同证券的红利，更新实际净收入。</span></li>
+      <li><strong>隐私与去重</strong><span>不保存账户身份信息；每条流水使用稳定指纹防止重复。</span></li>
+    </ol>
+  </section>
+</div>
+{% else %}
+<section class="card import-preview-head">
+  <div class="card-header"><div><span class="eyebrow">解析预览</span><h2>{{ payload.broker }}</h2><p>查询区间：{{ payload.range_start }} 至 {{ payload.range_end }}</p></div><span class="badge badge-gold">尚未入库</span></div>
+  <div class="grid grid-4 import-summary">
+    <div><small>证券</small><strong>{{ payload.counts.securities }}</strong></div>
+    <div><small>期初 / 交易</small><strong>{{ payload.counts.opening }} / {{ payload.counts.transactions }}</strong></div>
+    <div><small>红利到账</small><strong>{{ payload.counts.receipts }}</strong></div>
+    <div><small>差异扣税</small><strong>{{ payload.counts.taxes }}</strong></div>
+  </div>
+  {% if payload.ignored_count %}<p class="donut-note">另有 {{ payload.ignored_count }} 条非证券买卖、红利或扣税流水，已忽略。</p>{% endif %}
+</section>
+
+{% if payload.warnings %}
+<section class="card warning-card mt"><div class="card-header"><div><h2>需要人工注意</h2><p>请核对以下差异；无法归集的流水不会被静默入库</p></div></div><ul class="warning-list">{% for warning in payload.warnings %}<li>{{ warning }}</li>{% endfor %}</ul></section>
+{% endif %}
+
+<section class="card mt">
+  <div class="card-header"><div><h2>期末持仓汇总</h2><p>用于创建证券资料和反推期初持仓；市价会更新到证券资料库</p></div></div>
+  <div class="table-wrap"><table><thead><tr><th>证券</th><th>期末持仓</th><th>市价</th><th>成本价</th><th>期末市值</th></tr></thead><tbody>
+  {% for item in payload.summaries %}<tr><td><strong>{{ item.name }}</strong><br><small>{{ item.symbol }} · {{ MARKETS[item.market] }}</small></td><td class="number-cell">{{ item.shares|money(0) }}</td><td class="number-cell">¥{{ item.current_price|money(3) }}</td><td class="number-cell">¥{{ item.cost_price|money(3) }}</td><td class="number-cell">¥{{ (item.shares * item.current_price)|money }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<form method="post" action="/import/statement/confirm" data-confirm="确认将勾选的对账单记录写入数据库？">
+  <input type="hidden" name="token" value="{{ preview_token }}">
+  <section class="card mt">
+    <div class="card-header"><div><h2>待入库记录</h2><p>可取消勾选不需要的记录；已导入记录会自动跳过</p></div><span class="badge">{{ payload.groups|length }} 项</span></div>
+    <div class="table-wrap"><table><thead><tr><th>选择</th><th>日期 / 类型</th><th>证券</th><th>数量与价格</th><th>金额</th><th>状态</th></tr></thead><tbody>
+    {% for group in payload.groups %}<tr>
+      <td class="check-cell">{% if group.actionable %}<input type="checkbox" name="selected" value="{{ group.id }}" checked aria-label="选择此记录">{% else %}<input type="checkbox" disabled aria-label="已导入">{% endif %}</td>
+      <td class="nowrap"><strong>{{ group.get('traded_on', group.get('received_on')) }}</strong><br><small>{% if group.kind == 'opening' %}期初持仓{% elif group.kind == 'receipt' %}红利到账{% elif group.side == 'BUY' %}证券买入{% else %}证券卖出{% endif %}</small></td>
+      <td><strong>{{ group.name }}</strong><br><small>{{ group.symbol }}</small></td>
+      <td class="number-cell">{% if group.kind == 'receipt' %}{{ group.shares|money(0) }} 股 × ¥{{ group.cash_per_share|money(4) }}{% else %}{{ group.shares|money(0) }} 股 × ¥{{ group.price|money(4) }}{% if group.fee %}<br><small>费用 ¥{{ group.fee|money }}</small>{% endif %}{% endif %}</td>
+      <td class="number-cell">{% if group.kind == 'receipt' %}税前 ¥{{ group.gross_amount|money }}<br><small>扣税 ¥{{ group.tax_amount|money }} · 净收 <strong>¥{{ group.net_amount|money }}</strong></small>{% if group.tax_entries %}<br><small>含 {{ group.tax_entries|length }} 笔后续差异扣税</small>{% endif %}{% else %}{% if group.kind == 'opening' %}成本 ¥{{ (group.shares * group.price)|money }}{% else %}¥{{ group.amount|money }}{% endif %}{% endif %}</td>
+      <td><span class="badge {{ 'badge-teal' if group.status == '待导入' else ('badge-gold' if group.status == '更新扣税' else '') }}">{{ group.status }}</span></td>
+    </tr>{% endfor %}
+    </tbody></table></div>
+    <div class="selection-bar">
+      {% if payload.actionable_count %}
+      <label class="confirmation-check"><input type="checkbox" name="confirmation" value="确认" required><span>我已核对证券、数量、费用、红利及扣税归集结果</span></label>
+      <button class="button button-primary" type="submit">确认导入所选记录</button>
+      {% else %}<span class="badge badge-teal">这份对账单没有需要写入的新记录</span><a class="button button-secondary" href="/import/statement">完成</a>{% endif %}
+    </div>
+    <p class="donut-note">红利只登记为“实际到账”，不会凭派息日伪造除权日或分红方案。若取消期初持仓，后续卖出可能因持仓不足而使整次导入回滚。</p>
+  </section>
+</form>
+{% endif %}
+
+{% if batches %}
+<section class="card mt"><div class="card-header"><div><h2>最近导入</h2><p>仅保存区间、数量和去重指纹，不保存原始对账单</p></div></div><div class="table-wrap"><table><thead><tr><th>导入时间</th><th>券商</th><th>查询区间</th><th>新增 / 更新</th><th>跳过</th></tr></thead><tbody>{% for batch in batches %}<tr><td>{{ batch.created_at }}</td><td>{{ batch.broker }}</td><td>{{ batch.range_start }} 至 {{ batch.range_end }}</td><td>{{ batch.added_count }}</td><td>{{ batch.skipped_count }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endif %}
+{% endblock %}

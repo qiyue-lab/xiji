@@ -1,0 +1,13 @@
+{
+  "name": "息迹 · 股息追踪",
+  "short_name": "息迹",
+  "description": "轻量、自托管的个人股息与分红追踪工具",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7f9",
+  "theme_color": "#102a43",
+  "lang": "zh-CN",
+  "icons": [
+    {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

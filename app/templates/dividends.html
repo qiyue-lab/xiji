@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "components.html" import security_options %}
+{% block title %}分红管理{% endblock %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">DIVIDENDS</span><h1>分红管理</h1><p>方案代表“将要发生什么”，到账代表“实际发生了什么”。两者关联但不会重复记账。</p></div><div class="page-actions"><a class="button button-secondary" href="/calendar">分红日历</a></div></div>
+<div class="grid grid-2">
+<details class="form-panel"><summary>新增分红方案</summary><div class="form-body"><form method="post" action="/plans/add"><div class="form-grid form-grid-3">
+<div class="field"><label>证券</label><select name="security_id" required>{{ security_options(securities) }}</select></div>
+<div class="field"><label>方案名称</label><input name="title" placeholder="例如：年度现金分红"></div>
+<div class="field"><label>除权除息日</label><input type="date" name="ex_date" required></div>
+<div class="field"><label>股权登记日</label><input type="date" name="record_date"></div>
+<div class="field"><label>预计派息日</label><input type="date" name="pay_date" required></div>
+<div class="field"><label>每股税前分红</label><input type="number" name="cash_per_share" min="0.000001" step="0.000001" required></div>
+<div class="field"><label>预估税率（%）</label><input type="number" name="tax_rate" min="0" max="100" step="0.01" value="0"><small>实际税制因市场和持有期而异</small></div>
+<div class="field field-full"><label>备注</label><input name="note"></div>
+</div><div class="form-actions"><button class="button button-primary" type="submit">保存方案</button></div></form></div></details>
+<details class="form-panel"><summary>手工登记实际到账</summary><div class="form-body"><form method="post" action="/receipts/add"><div class="form-grid form-grid-3">
+<div class="field"><label>证券</label><select name="security_id" required>{{ security_options(securities) }}</select></div>
+<div class="field"><label>到账日期</label><input type="date" name="received_on" value="{{ today }}" required></div>
+<div class="field"><label>参与股数</label><input type="number" name="shares" min="0" step="0.0001" value="0"></div>
+<div class="field"><label>税前总额</label><input type="number" name="gross_amount" min="0" step="0.01" required></div>
+<div class="field"><label>税费</label><input type="number" name="tax_amount" min="0" step="0.01" value="0"></div>
+<div class="field"><label>实际净到账</label><input type="number" name="net_amount" min="0" step="0.01" placeholder="留空则税前减税费"></div>
+<div class="field field-full"><label>备注</label><input name="note" placeholder="用于记录与方案估算的差异"></div>
+</div><div class="form-actions"><button class="button button-teal" type="submit">保存到账</button></div></form></div></details>
+</div>
+<div class="card">
+<div class="card-header"><div><h2>{{ '分红方案' if view != 'receipts' else '实际到账' }}</h2><p>{{ plans|length if view != 'receipts' else receipts|length }} 条记录</p></div><div class="segmented"><a class="{{ 'active' if view != 'receipts' else '' }}" href="/dividends?view=plans">方案与待收</a><a class="{{ 'active' if view == 'receipts' else '' }}" href="/dividends?view=receipts">实际到账</a></div></div>
+{% if view != 'receipts' %}
+{% if plans %}<div class="table-wrap desktop-table"><table><thead><tr><th>派息日</th><th>证券 / 方案</th><th>每股分红</th><th>参与股数</th><th>预计净额</th><th>状态</th><th>操作</th></tr></thead><tbody>
+{% for item in plans %}<tr><td>{{ item.pay_date }}</td><td><strong>{{ item.name }}</strong><br><small>{{ item.title or '现金分红' }} · 除权 {{ item.ex_date }}</small></td><td class="number-cell">{{ item.cash_per_share|money(4) }} {{ item.currency }}<br><small>税率 {{ item.tax_rate * 100 }}%</small></td><td class="number-cell">{{ item.shares|money(2) }}</td><td class="number-cell">{{ item.net|money }} {{ item.currency }}</td><td>{% if item.receipt_id %}<span class="badge badge-teal">已到账</span>{% elif item.status == 'cancelled' %}<span class="badge">已取消</span>{% elif item.pay_date < today %}<span class="badge badge-gold">待核对</span>{% else %}<span class="badge">待派息</span>{% endif %}</td><td>{% if not item.receipt_id and item.status == 'announced' %}<form class="inline-form" method="post" action="/plans/{{ item.id }}/receive"><input class="input" type="date" name="received_on" value="{{ item.pay_date }}" required><button class="button button-small button-teal" type="submit">按估算到账</button></form><form method="post" action="/delete/plan/{{ item.id }}" data-confirm="确认删除该方案？"><button class="button-link" type="submit">删除</button></form>{% else %}<small>{{ item.received_on }}</small>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><div class="mobile-records">{% for item in plans %}<div class="record-card"><div class="record-head"><div><strong>{{ item.name }}</strong><small>{{ item.pay_date }} · {{ item.title }}</small></div>{% if item.receipt_id %}<span class="badge badge-teal">已到账</span>{% else %}<span class="badge badge-gold">待收</span>{% endif %}</div><div class="record-grid"><div><small>每股分红</small><strong>{{ item.cash_per_share|money(4) }}</strong></div><div><small>预计净额</small><strong>{{ item.net|money }} {{ item.currency }}</strong></div></div>{% if not item.receipt_id %}<div class="record-actions"><form class="inline-form" method="post" action="/plans/{{ item.id }}/receive"><input class="input" type="date" name="received_on" value="{{ item.pay_date }}"><button class="button button-small button-teal">到账</button></form></div>{% endif %}</div>{% endfor %}</div>
+{% else %}<p class="muted">尚无分红方案。</p>{% endif %}
+{% else %}
+{% if receipts %}<div class="table-wrap desktop-table"><table><thead><tr><th>到账日</th><th>证券</th><th>参与股数</th><th>税前</th><th>税费</th><th>净到账</th><th>备注</th><th></th></tr></thead><tbody>
+{% for item in receipts %}<tr><td>{{ item.received_on }}</td><td><strong>{{ item.name }}</strong><br><small>{{ item.symbol }}</small></td><td>{{ item.shares|money(2) }}</td><td>{{ item.gross_amount|money }} {{ item.currency }}</td><td>{{ item.tax_amount|money }}</td><td class="teal"><strong>+{{ item.net_amount|money }} {{ item.currency }}</strong></td><td>{{ item.note or '—' }}</td><td><form method="post" action="/delete/receipt/{{ item.id }}" data-confirm="确认删除该到账记录？"><button class="button-link">删除</button></form></td></tr>{% endfor %}
+</tbody></table></div><div class="mobile-records">{% for item in receipts %}<div class="record-card"><div class="record-head"><div><strong>{{ item.name }}</strong><small>{{ item.received_on }}</small></div><strong class="teal">+{{ item.net_amount|money }}</strong></div><div class="record-grid"><div><small>税前</small><strong>{{ item.gross_amount|money }} {{ item.currency }}</strong></div><div><small>税费</small><strong>{{ item.tax_amount|money }}</strong></div></div><div class="record-actions"><form method="post" action="/delete/receipt/{{ item.id }}" data-confirm="确认删除？"><button class="button-link">删除</button></form></div></div>{% endfor %}</div>
+{% else %}<p class="muted">尚无实际到账记录。</p>{% endif %}
+{% endif %}
+</div>
+{% endblock %}

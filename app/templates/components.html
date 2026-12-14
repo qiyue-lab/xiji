@@ -1,0 +1,19 @@
+{% macro empty_state(title, description, link='/securities', action='添加证券') %}
+<div class="empty-state">
+  <span class="empty-illustration" aria-hidden="true"><i></i><i></i><i></i></span>
+  <h3>{{ title }}</h3>
+  <p>{{ description }}</p>
+  <a class="button button-primary" href="{{ link }}">{{ action }}</a>
+</div>
+{% endmacro %}
+
+{% macro security_options(securities) %}
+{% for item in securities %}<option value="{{ item.id }}">{{ MARKETS[item.market] }} · {{ item.name }}（{{ item.symbol }}）</option>{% endfor %}
+{% endmacro %}
+
+{% macro page_heading(eyebrow, title, description) %}
+<div class="page-heading">
+  <div><span class="eyebrow">{{ eyebrow }}</span><h1>{{ title }}</h1><p>{{ description }}</p></div>
+  <div class="page-actions">{% if caller is defined %}{{ caller() }}{% endif %}</div>
+</div>
+{% endmacro %}

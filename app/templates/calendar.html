@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}分红日历{% endblock %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">DIVIDEND CALENDAR</span><h1>{{ year }} 分红日历</h1><p>按月查看预计派息与实际到账。浅金色为方案，浅绿色为实际现金流。</p></div><div class="page-actions"><a class="button button-secondary" href="/calendar?year={{ year-1 }}">← {{ year-1 }}</a><a class="button button-secondary" href="/calendar?year={{ year+1 }}">{{ year+1 }} →</a></div></div>
+<div class="grid grid-3"><div class="card stat-card"><div class="stat-label">年度已到账</div><strong>¥{{ summary.received|money }}</strong></div><div class="card stat-card"><div class="stat-label">年度待收预测</div><strong>¥{{ summary.expected|money }}</strong></div><div class="card stat-card"><div class="stat-label">年度预计合计</div><strong>¥{{ summary.forecast|money }}</strong></div></div>
+<div class="calendar-grid mt">
+{% for month in months %}<section class="month-card {{ 'current' if year == current_year and loop.index == current_month else '' }}"><div class="month-head"><h3>{{ month.label }}</h3><strong>¥{{ (month.received + month.expected)|money }}</strong></div><div class="month-events">
+{% for event in month.events %}{% if event.type == 'receipt' %}<div class="calendar-event receipt"><div><strong>{{ event.name }}</strong><span>+{{ event.net_amount|money }}</span></div><small>{{ event.received_on|short_date }} 实际到账 · {{ event.currency }}</small></div>{% else %}<div class="calendar-event"><div><strong>{{ event.name }}</strong><span>{{ event.cash_per_share|money(4) }}/股</span></div><small>{{ event.pay_date|short_date }} {{ '已登记到账' if event.receipt_id else '预计派息' }}</small></div>{% endif %}{% else %}<small>本月暂无分红事项</small>{% endfor %}
+</div></section>{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "components.html" import empty_state %}
+{% block title %}总览{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <span class="eyebrow">{{ summary.year }} DIVIDEND OVERVIEW</span>
+    <h1>让每一笔分红，<br>都有迹可循。</h1>
+    <p>把分散的持仓、交易与分红放在一处。看见全年现金流，也看见股息逐步覆盖生活的进度。</p>
+  </div>
+  <div class="hero-value">
+    <small>今年预计净股息（人民币）</small>
+    <strong>¥{{ summary.forecast|money }}</strong>
+    <span>已到账 ¥{{ summary.received|money }} + 待收 ¥{{ summary.expected|money }}</span>
+  </div>
+</section>
+
+<div class="grid grid-4">
+  <div class="card stat-card stat-accent"><div class="stat-label"><span>今年已到账</span><span class="badge badge-teal">实际</span></div><strong>¥{{ summary.received|money }}</strong><small>以到账记录的净额统计</small></div>
+  <div class="card stat-card"><div class="stat-label"><span>等待到账</span><span class="badge badge-gold">预测</span></div><strong>¥{{ summary.expected|money }}</strong><small>{{ summary.pending|length }} 笔方案尚未登记到账</small></div>
+  <div class="card stat-card"><div class="stat-label"><span>持仓市值</span><span>CNY</span></div><strong>¥{{ summary.total_value|money }}</strong><small>按证券资料中的手工现价折算</small></div>
+  <div class="card stat-card"><div class="stat-label"><span>预计成本息率</span><span>税后</span></div><strong>{{ summary.yield_on_cost|percent }}</strong><small>当前市值息率 {{ summary.current_yield|percent }}</small></div>
+</div>
+
+{% if not positions %}
+<div class="card mt">{{ empty_state("从第一笔持仓开始", "添加证券和交易记录后，这里会自动生成持仓、分红预测与收息统计。", "/securities", "建立证券资料") }}</div>
+{% else %}
+<div class="grid grid-main mt">
+  <div class="card">
+    <div class="card-header"><div><h2>全年股息节奏</h2><p>实际到账与待收方案按月份归集，统一折算人民币</p></div><a class="card-link" href="/calendar">查看日历 →</a></div>
+    <div class="bar-chart" aria-label="全年股息柱状图">
+      {% for item in monthly %}
+      <div class="bar-column" title="{{ item.label }}：¥{{ item.total|money }}">
+        <span class="bar-value">{% if item.total %}{{ item.total|round(0)|int }}{% endif %}</span>
+        <div class="bar-track"><div class="bar-stack"><i class="bar-expected" style="--expected: {{ item.expected_height }}%"></i><i class="bar-received" style="--received: {{ item.received_height }}%"></i></div></div>
+        <span class="bar-label">{{ item.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="chart-legend"><span>已到账</span><span>待收预测</span></div>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <div class="card-header"><div><h2>息覆生活</h2><p>年度股息对生活支出的覆盖程度</p></div><a class="card-link" href="/analysis">详情 →</a></div>
+      <div class="coverage-ring" style="--coverage: {{ coverage.coverage if coverage.coverage < 100 else 100 }}"><div><strong>{{ coverage.coverage|round(1) }}%</strong><small>已覆盖</small></div></div>
+      <div class="progress"><span style="width: {{ coverage.coverage if coverage.coverage < 100 else 100 }}%"></span></div>
+      <p class="donut-note">年度支出 ¥{{ coverage.annual_total|money }}<br>未覆盖部分 ¥{{ coverage.remaining|money }}</p>
+    </div>
+    {% if summary.next_payment %}
+    <div class="next-payment">
+      <span class="next-date">下一笔预计 · {{ summary.next_payment.pay_date }}</span>
+      <h3>{{ summary.next_payment.name }}</h3>
+      <strong>¥{{ summary.next_payment.net_cny|money }}</strong>
+      <p>预计 {{ summary.next_payment.shares|money(2) }} 股参与，实际金额以券商到账为准。</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid grid-main mt">
+  <div class="card">
+    <div class="card-header"><div><h2>核心持仓</h2><p>移动加权成本，不含实时行情</p></div><a class="card-link" href="/holdings">全部持仓 →</a></div>
+    <div class="table-wrap desktop-table"><table><thead><tr><th>证券</th><th>持有数量</th><th>成本 / 现价</th><th class="text-right">市值（CNY）</th></tr></thead><tbody>
+    {% for item in positions[:6] %}<tr><td><div class="cell-title"><span class="security-avatar">{{ item.name[:1] }}</span><div><strong>{{ item.name }}</strong><small>{{ MARKETS[item.market] }} · {{ item.symbol }}</small></div></div></td><td class="number-cell">{{ item.shares|money(2) }}</td><td class="number-cell">{{ item.average_cost|money(3) }} / {{ item.current_price|money(3) }} <small>{{ item.currency }}</small></td><td class="number-cell text-right">¥{{ item.market_value_cny|money }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    <div class="mobile-records">{% for item in positions[:6] %}<div class="record-card"><div class="record-head"><strong>{{ item.name }}</strong><span class="badge">{{ MARKETS[item.market] }}</span></div><div class="record-grid"><div><small>持有</small><strong>{{ item.shares|money(2) }} 股</strong></div><div><small>市值 CNY</small><strong>¥{{ item.market_value_cny|money }}</strong></div></div></div>{% endfor %}</div>
+  </div>
+  <div class="card">
+    <div class="card-header"><div><h2>持仓分布</h2><p>按折算市值</p></div></div>
+    <div class="allocation-list">{% for item in allocation[:6] %}<div class="allocation-row"><span>{{ item.name }}</span><div class="progress"><span style="width: {{ item.percent }}%"></span></div><span>{{ item.percent|round(1) }}%</span></div>{% endfor %}</div>
+    <div class="card-header mt"><div><h3>最近到账</h3></div></div>
+    {% for item in recent[:4] %}<div class="setting-row"><div><strong>{{ item.name }}</strong><p>{{ item.received_on }}</p></div><strong class="teal">+{{ item.net_amount|money }} {{ item.currency }}</strong></div>{% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

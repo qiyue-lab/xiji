@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#102a43">
+  <meta name="description" content="轻量、自托管的个人股息与分红追踪工具">
+  <title>{% block title %}息迹{% endblock %} · 股息追踪</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css?v=2">
+  <script defer src="/static/app.js?v=2"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><strong>息迹</strong><small>DIVIDEND JOURNAL</small></span>
+      </a>
+      <nav class="side-nav" aria-label="主导航">
+        <a class="{{ 'active' if path == '/' else '' }}" href="/"><span class="nav-icon">总</span><span>总览</span></a>
+        <a class="{{ 'active' if path == '/holdings' else '' }}" href="/holdings"><span class="nav-icon">持</span><span>我的持仓</span></a>
+        <a class="{{ 'active' if path == '/transactions' else '' }}" href="/transactions"><span class="nav-icon">记</span><span>交易记录</span></a>
+        <a class="{{ 'active' if path == '/dividends' else '' }}" href="/dividends"><span class="nav-icon">红</span><span>分红管理</span></a>
+        <a class="{{ 'active' if path == '/calendar' else '' }}" href="/calendar"><span class="nav-icon">历</span><span>分红日历</span></a>
+        <a class="{{ 'active' if path == '/analysis' else '' }}" href="/analysis"><span class="nav-icon">析</span><span>收息分析</span></a>
+        <a class="{{ 'active' if path == '/securities' else '' }}" href="/securities"><span class="nav-icon">库</span><span>证券资料库</span></a>
+        <a class="{{ 'active' if path == '/import/statement' else '' }}" href="/import/statement"><span class="nav-icon">导</span><span>对账单导入</span></a>
+        <a class="{{ 'active' if path == '/settings' else '' }}" href="/settings"><span class="nav-icon">设</span><span>数据与设置</span></a>
+      </nav>
+      <div class="sidebar-note">
+        <span class="status-dot"></span>
+        <div><strong>SQLite 本地运行</strong><small>轻量 · 单用户 · 数据自有</small></div>
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <a class="mobile-brand" href="/"><span class="brand-mark"><i></i><i></i><i></i></span><strong>息迹</strong></a>
+        <div class="topbar-context">
+          <span class="eyebrow">个人收息工作台</span>
+          <span class="topbar-date">{{ today }}</span>
+        </div>
+        <div class="topbar-actions">
+          {% if demo_mode %}<span class="demo-badge">演示数据</span>{% endif %}
+          {% if not secured %}<a class="local-badge" href="/settings">本地模式</a>{% endif %}
+          <a class="button button-small button-secondary" href="/holdings">查看持仓</a>
+        </div>
+      </header>
+
+      <main class="content">
+        {% if ok %}<div class="flash flash-success" role="status"><span>{{ ok }}</span><button type="button" data-dismiss aria-label="关闭">×</button></div>{% endif %}
+        {% if error %}<div class="flash flash-error" role="alert"><span>{{ error }}</span><button type="button" data-dismiss aria-label="关闭">×</button></div>{% endif %}
+        {% block content %}{% endblock %}
+        <footer class="app-footer">
+          <span>息迹 v{{ app_version }} · 所有数据保存在本机 SQLite 文件中</span>
+          <span>仅作个人记录，不构成投资建议</span>
+        </footer>
+      </main>
+    </div>
+
+    <nav class="bottom-nav" aria-label="移动端导航">
+      <a class="{{ 'active' if path == '/' else '' }}" href="/"><span>总</span><small>总览</small></a>
+      <a class="{{ 'active' if path == '/holdings' else '' }}" href="/holdings"><span>持</span><small>持仓</small></a>
+      <a class="{{ 'active' if path == '/dividends' else '' }}" href="/dividends"><span>红</span><small>分红</small></a>
+      <a class="{{ 'active' if path == '/analysis' else '' }}" href="/analysis"><span>析</span><small>分析</small></a>
+      <a class="{{ 'active' if path == '/settings' else '' }}" href="/settings"><span>设</span><small>设置</small></a>
+    </nav>
+  </div>
+</body>
+</html>

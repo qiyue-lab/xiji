@@ -227,6 +227,7 @@ def parse_statement(content: bytes) -> dict[str, Any]:
         trades_by_symbol.setdefault(flow["symbol"], []).append(trade)
 
     opening_date = (datetime.strptime(range_start, "%Y-%m-%d").date() - timedelta(days=1)).isoformat()
+    skipped_opening_symbols: set[str] = set()
     for summary in summaries:
         symbol = summary["symbol"]
         trades = sorted(
@@ -238,7 +239,12 @@ def parse_statement(content: bytes) -> dict[str, Any]:
         )
         opening_shares = round(summary["shares"] - net_shares, 6)
         if opening_shares < -1e-6:
-            raise ValueError(f"{symbol} {summary['name']} 的期末持仓与区间内流水不一致，无法反推期初持仓")
+            skipped_opening_symbols.add(symbol)
+            warnings.append(
+                f"{symbol} {summary['name']}：持仓汇总与查询区间不对应，未生成期初持仓；"
+                "可能与打印日持仓或相邻对账单有关，请结合首尾相接的文件核对导入"
+            )
+            continue
         if opening_shares <= 1e-6:
             continue
         opening_price = summary["cost_price"]
@@ -250,7 +256,12 @@ def parse_statement(content: bytes) -> dict[str, Any]:
             if abs(coefficient) > 1e-8:
                 opening_price = (target_cost - cost_at_zero) / coefficient
             if opening_price < -1e-6:
-                raise ValueError(f"{symbol} 的期初成本无法可靠反推，请改用手工录入或 CSV")
+                skipped_opening_symbols.add(symbol)
+                warnings.append(
+                    f"{symbol} {summary['name']}：券商成本可能已摊入历史卖出盈亏，"
+                    "无法可靠反推非负期初成本，已跳过期初持仓；请先导入更早的对账单"
+                )
+                continue
             opening_price = max(0.0, opening_price)
         opening_price = round(opening_price, 6)
         fingerprint = _fingerprint(
@@ -266,6 +277,8 @@ def parse_statement(content: bytes) -> dict[str, Any]:
         })
 
     for summary in summaries:
+        if summary["symbol"] in skipped_opening_symbols:
+            continue
         opening = next((
             item for item in groups
             if item["kind"] == "opening" and item["symbol"] == summary["symbol"]
@@ -291,7 +304,7 @@ def parse_statement(content: bytes) -> dict[str, Any]:
     for flow in chronological:
         if flow["category"] == "红利入账":
             gross = round(flow["amount"], 6)
-            if gross <= 0 or flow["shares"] <= 0:
+            if gross <= 0 or flow["shares"] < 0:
                 warnings.append(f"{flow['date']} {flow['symbol']} 的红利入账金额或股数异常，未导入")
                 continue
             fingerprint = _fingerprint(
@@ -305,7 +318,9 @@ def parse_statement(content: bytes) -> dict[str, Any]:
                 "cash_per_share": flow["price"], "gross_amount": gross,
                 "tax_amount": 0.0, "net_amount": gross, "tax_entries": [],
                 "source_order": flow["source_order"],
-                "note": "东方财富对账单红利入账",
+                "note": "东方财富对账单红利入账" + (
+                    "；流水未提供参与股数" if flow["shares"] <= 0 else ""
+                ),
             }
             receipts.append(receipt)
             groups.append(receipt)
@@ -331,7 +346,10 @@ def parse_statement(content: bytes) -> dict[str, Any]:
             receipt["net_amount"] = round(receipt["gross_amount"] - receipt["tax_amount"], 6)
             if receipt["net_amount"] < -1e-6:
                 raise ValueError(f"{flow['symbol']} 的差异扣税超过红利总额，请人工核对")
-            receipt["note"] = f"东方财富对账单红利入账；已合并 {len(receipt['tax_entries'])} 笔差异扣税"
+            receipt["note"] = (
+                f"东方财富对账单红利入账；已合并 {len(receipt['tax_entries'])} 笔差异扣税"
+                + ("；流水未提供参与股数" if receipt["shares"] <= 0 else "")
+            )
 
     kind_order = {"opening": 0, "transaction": 1, "receipt": 2}
     groups.sort(key=lambda item: (

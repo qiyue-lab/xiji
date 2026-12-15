@@ -435,15 +435,17 @@ def import_statement(
     for item in securities:
         conn.execute(
             "INSERT INTO securities(symbol,name,market,currency,current_price,broker_cost,"
-            "broker_valuation_date,notes) VALUES (?,?,?,?,?,?,?,?) "
+            "broker_valuation_date,quote_source,quote_status,notes) VALUES (?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(market,symbol) DO UPDATE SET name=excluded.name, "
             "current_price=CASE WHEN excluded.current_price>0 THEN excluded.current_price ELSE securities.current_price END, "
             "broker_cost=COALESCE(excluded.broker_cost,securities.broker_cost), "
             "broker_valuation_date=CASE WHEN excluded.broker_cost IS NOT NULL "
-            "THEN excluded.broker_valuation_date ELSE securities.broker_valuation_date END",
+            "THEN excluded.broker_valuation_date ELSE securities.broker_valuation_date END, "
+            "quote_source=CASE WHEN excluded.current_price>0 THEN '券商对账单' ELSE securities.quote_source END, "
+            "quote_status=CASE WHEN excluded.current_price>0 THEN 'statement' ELSE securities.quote_status END",
             (item["symbol"], item["name"], item["market"], item["currency"],
              item["current_price"], item.get("broker_cost"), item.get("broker_valuation_date", ""),
-             "由东方财富 PDF 对账单导入"),
+             "券商对账单", "statement", "由东方财富 PDF 对账单导入"),
         )
     security_ids = {
         row["symbol"]: row["id"] for row in conn.execute(

@@ -2,14 +2,21 @@ from __future__ import annotations
 
 import sqlite3
 from copy import deepcopy
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db import connect, get_setting, init_db, transaction
 from app.main import app
+from app.quotes import SHANGHAI, QuoteError, auto_refresh_due, is_intraday, refresh_quotes, reset_quote_cache
 from app.services import compound_simulation, get_positions
 from app.statement_import import import_statement
+
+@pytest.fixture(autouse=True)
+def disable_quote_autosync(monkeypatch):
+    monkeypatch.setenv("APP_QUOTE_AUTOSYNC", "0")
+    reset_quote_cache()
 
 
 @pytest.fixture()
@@ -207,7 +214,7 @@ def test_existing_database_gains_broker_valuation_columns(tmp_path, monkeypatch)
     init_db()
     with connect() as conn:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(securities)")}
-        assert {"broker_cost", "broker_valuation_date"}.issubset(columns)
+        assert {"broker_cost", "broker_valuation_date", "quote_time", "quote_source", "quote_status", "close_price", "close_date"}.issubset(columns)
 
 
 def sample_statement_payload():
@@ -289,3 +296,87 @@ def test_statement_later_tax_updates_existing_receipt(client):
         assert rows[0]["tax_amount"] == pytest.approx(3)
         assert rows[0]["net_amount"] == pytest.approx(27)
         assert conn.execute("SELECT COUNT(*) FROM statement_entries").fetchone()[0] == 4
+
+
+def quote_fetcher(price: float, quoted_at: datetime):
+    def fetch(codes):
+        return {
+            code: {
+                "code": code[2:], "name": "测试银行", "price": price,
+                "previous_close": 8.49, "quoted_at": quoted_at,
+            }
+            for code in codes
+        }
+    return fetch
+
+
+def test_intraday_close_stale_and_failed_quotes(client):
+    response = client.post("/securities/add", data={
+        "symbol": "601229", "name": "测试银行", "market": "A", "currency": "CNY",
+        "current_price": "8.49", "industry": "银行", "roe": "10", "notes": "",
+    })
+    assert response.status_code == 303
+    with connect() as conn:
+        security_id = conn.execute("SELECT id FROM securities WHERE symbol='601229'").fetchone()["id"]
+    assert add_buy(client, security_id, shares=100).status_code == 303
+    intraday_now = datetime(2026, 12, 15, 14, 22, tzinfo=SHANGHAI)
+    result = refresh_quotes(
+        force=True, now=intraday_now,
+        fetcher=quote_fetcher(8.47, datetime(2026, 12, 15, 14, 21, 30, tzinfo=SHANGHAI)),
+    )
+    assert result["updated"] == 1 and result["closed"] == 0
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM securities WHERE symbol='601229'").fetchone()
+        assert row["current_price"] == pytest.approx(8.47)
+        assert row["quote_status"] == "intraday"
+        assert row["quote_source"] == "腾讯行情"
+        assert row["close_date"] == ""
+    holdings = client.get("/holdings").text
+    assert "最新报价" in holdings and "14:21" in holdings and "刷新行情" in holdings
+
+    close_now = datetime(2026, 12, 15, 15, 5, tzinfo=SHANGHAI)
+    reset_quote_cache()
+    result = refresh_quotes(
+        force=True, now=close_now,
+        fetcher=quote_fetcher(8.50, datetime(2026, 12, 15, 15, 0, tzinfo=SHANGHAI)),
+    )
+    assert result["updated"] == 1 and result["closed"] == 1
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM securities WHERE symbol='601229'").fetchone()
+        assert row["current_price"] == pytest.approx(8.50)
+        assert row["close_price"] == pytest.approx(8.50)
+        assert row["close_date"] == "2026-12-15"
+        assert row["quote_status"] == "close"
+    assert "收盘价" in client.get("/holdings").text
+
+    reset_quote_cache()
+    stale_result = refresh_quotes(
+        now=datetime(2026, 12, 16, 14, 0, tzinfo=SHANGHAI),
+        fetcher=quote_fetcher(8.10, datetime(2026, 12, 15, 15, 0, tzinfo=SHANGHAI)),
+    )
+    assert stale_result["updated"] == 0 and stale_result["skipped"] == 1
+
+    def failed_fetch(codes):
+        raise QuoteError("测试网络失败")
+
+    reset_quote_cache()
+    with pytest.raises(QuoteError):
+        refresh_quotes(force=True, now=close_now, fetcher=failed_fetch)
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM securities WHERE symbol='601229'").fetchone()
+        assert row["current_price"] == pytest.approx(8.50)
+        assert row["close_price"] == pytest.approx(8.50)
+
+
+def test_quote_schedule_and_manual_refresh(client, monkeypatch):
+    assert is_intraday(datetime(2026, 12, 15, 10, 0, tzinfo=SHANGHAI))
+    assert not is_intraday(datetime(2026, 12, 15, 11, 45, tzinfo=SHANGHAI))
+    assert auto_refresh_due(datetime(2026, 12, 15, 15, 35, tzinfo=SHANGHAI))
+    assert not auto_refresh_due(datetime(2026, 12, 19, 10, 0, tzinfo=SHANGHAI))
+    monkeypatch.setattr("app.main.refresh_quotes", lambda force: {
+        "supported": 1, "updated": 1, "closed": 1, "skipped": 0, "quote_time": "2026-12-15 15:00:00",
+    })
+    response = client.post("/quotes/refresh", follow_redirects=True)
+    assert response.status_code == 200
+    assert "行情已更新 1 只证券" in response.text
+    assert "1 只已记入收盘价" in response.text

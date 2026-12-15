@@ -19,3 +19,11 @@ document.querySelectorAll("input[type=file]").forEach(input => {
 if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 }
+
+const quoteAutorefresh = document.querySelector("[data-quote-autorefresh][data-active='1']");
+if (quoteAutorefresh) {
+  window.setInterval(() => {
+    const editing = document.querySelector("details[open]");
+    if (document.visibilityState === "visible" && !editing) window.location.reload();
+  }, 60000);
+}

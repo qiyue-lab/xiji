@@ -24,6 +24,11 @@ CREATE TABLE IF NOT EXISTS securities (
     current_price REAL NOT NULL DEFAULT 0 CHECK (current_price >= 0),
     broker_cost REAL CHECK (broker_cost IS NULL OR broker_cost >= 0),
     broker_valuation_date TEXT NOT NULL DEFAULT '',
+    quote_time TEXT NOT NULL DEFAULT '',
+    quote_source TEXT NOT NULL DEFAULT '',
+    quote_status TEXT NOT NULL DEFAULT '',
+    close_price REAL CHECK (close_price IS NULL OR close_price >= 0),
+    close_date TEXT NOT NULL DEFAULT '',
     industry TEXT NOT NULL DEFAULT '',
     roe REAL NOT NULL DEFAULT 0,
     notes TEXT NOT NULL DEFAULT '',
@@ -158,6 +163,16 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE securities ADD COLUMN broker_valuation_date TEXT NOT NULL DEFAULT ''"
             )
+        quote_columns = {
+            "quote_time": "TEXT NOT NULL DEFAULT ''",
+            "quote_source": "TEXT NOT NULL DEFAULT ''",
+            "quote_status": "TEXT NOT NULL DEFAULT ''",
+            "close_price": "REAL CHECK (close_price IS NULL OR close_price >= 0)",
+            "close_date": "TEXT NOT NULL DEFAULT ''",
+        }
+        for column, definition in quote_columns.items():
+            if column not in security_columns:
+                conn.execute(f"ALTER TABLE securities ADD COLUMN {column} {definition}")
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",

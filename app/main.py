@@ -32,6 +32,14 @@ from .db import (
 )
 from .demo import seed_demo
 from .importers import CSV_HEADERS, export_csv, import_csv
+from .quotes import (
+    QuoteError,
+    is_intraday,
+    refresh_quotes,
+    shanghai_now,
+    start_quote_scheduler,
+    stop_quote_scheduler,
+)
 from .statement_import import (
     annotate_preview,
     discard_statement,
@@ -56,7 +64,11 @@ from .services import (
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    yield
+    start_quote_scheduler()
+    try:
+        yield
+    finally:
+        stop_quote_scheduler()
 
 
 app = FastAPI(title="息迹 · 股息追踪", version=__version__, lifespan=lifespan)
@@ -247,7 +259,26 @@ def holdings(request: Request):
     with connect() as conn:
         positions = get_positions(conn)
         securities = conn.execute("SELECT * FROM securities WHERE is_active=1 ORDER BY market,symbol").fetchall()
-    return render(request, "holdings.html", positions=positions, securities=securities)
+    return render(
+        request, "holdings.html", positions=positions, securities=securities,
+        quote_auto_page=is_intraday(), quote_now=shanghai_now(),
+    )
+
+
+@app.post("/quotes/refresh")
+def refresh_quote_prices():
+    try:
+        result = refresh_quotes(force=True)
+    except QuoteError as exc:
+        return go("/holdings", error=f"行情刷新失败，已保留上次价格：{exc}")
+    if not result["supported"]:
+        return go("/holdings", error="没有可自动更新的 A 股或场内基金代码")
+    if not result["updated"]:
+        return go("/holdings", error="行情源暂未返回有效报价，已保留上次价格")
+    message = f"行情已更新 {result['updated']} 只证券"
+    if result["closed"]:
+        message += f"，其中 {result['closed']} 只已记入收盘价"
+    return go("/holdings", message)
 
 
 @app.get("/securities")
@@ -481,6 +512,10 @@ async def update_security(item_id: int, request: Request):
             if not existing:
                 raise ValueError("证券不存在")
             broker_cost = existing["broker_cost"]
+            manual_price = abs(float(existing["current_price"]) - current_price) > 1e-9
+            quote_source = "手工" if manual_price else existing["quote_source"]
+            quote_time = "" if manual_price else existing["quote_time"]
+            quote_status = "manual" if manual_price else existing["quote_status"]
             if form.get("clear_broker_cost"):
                 broker_cost = None
                 valuation_date = ""
@@ -495,9 +530,9 @@ async def update_security(item_id: int, request: Request):
                 valuation_date = valuation_date or today().isoformat()
             conn.execute(
                 "UPDATE securities SET current_price=?, broker_cost=?, broker_valuation_date=?, "
-                "industry=?, roe=?, notes=? WHERE id=?",
-                (current_price, broker_cost, valuation_date, str(form.get("industry", "")),
-                 as_float(form, "roe"), str(form.get("notes", "")), item_id),
+                "quote_source=?, quote_time=?, quote_status=?, industry=?, roe=?, notes=? WHERE id=?",
+                (current_price, broker_cost, valuation_date, quote_source, quote_time, quote_status,
+                 str(form.get("industry", "")), as_float(form, "roe"), str(form.get("notes", "")), item_id),
             )
         return go("/securities", "证券资料与估值口径已更新")
     except (ValueError, sqlite3.IntegrityError) as exc:

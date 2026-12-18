@@ -198,6 +198,67 @@ def test_broker_valuation_matches_exact_profit_and_loss(client):
         assert not position["has_broker_cost"]
         assert position["unrealized"] == pytest.approx(33300 - 37001)
 
+def test_broker_cost_rolls_forward_with_cashflows(client):
+    security_id = add_security(client)
+    assert add_buy(client, security_id, shares=3700).status_code == 303
+    response = client.post(f"/securities/{security_id}/update", data={
+        "current_price": "8.49", "broker_unrealized": "-1775.14",
+        "broker_valuation_date": "2026-12-14", "industry": "银行", "roe": "10", "notes": "",
+    })
+    assert response.status_code == 303
+    response = client.post("/transactions/add", data={
+        "security_id": security_id, "traded_on": "2026-12-17", "side": "BUY",
+        "shares": "600", "price": "8.39", "fee": "5.05", "note": "快照后买入",
+    })
+    assert response.status_code == 303
+    client.post(f"/securities/{security_id}/update", data={
+        "current_price": "8.39", "broker_unrealized": "",
+        "broker_valuation_date": "2026-12-14", "industry": "银行", "roe": "10", "notes": "",
+    })
+    with connect() as conn:
+        position = get_positions(conn)[0]
+        assert position["shares"] == pytest.approx(4300)
+        assert position["broker_base_cost"] == pytest.approx(33188.14)
+        assert position["broker_trade_adjustment"] == pytest.approx(5039.05)
+        assert position["valuation_cost"] == pytest.approx(38227.19)
+        assert position["average_cost"] == pytest.approx(38227.19 / 4300)
+        assert position["market_value"] == pytest.approx(36077)
+        assert position["unrealized"] == pytest.approx(-2150.19)
+        assert position["broker_cost_rolled"]
+        assert conn.execute("SELECT broker_cost FROM securities").fetchone()[0] == pytest.approx(33188.14)
+    assert "已结转" in client.get("/holdings").text
+
+    response = client.post("/transactions/add", data={
+        "security_id": security_id, "traded_on": "2026-12-18", "side": "SELL",
+        "shares": "100", "price": "8.50", "fee": "1", "note": "快照后卖出",
+    })
+    assert response.status_code == 303
+    with connect() as conn:
+        assert get_positions(conn)[0]["valuation_cost"] == pytest.approx(37378.19)
+        sell_id = conn.execute("SELECT id FROM transactions WHERE note='快照后卖出'").fetchone()["id"]
+
+    response = client.post("/receipts/add", data={
+        "security_id": security_id, "received_on": "2026-12-19", "shares": "4200",
+        "gross_amount": "100", "tax_amount": "0", "net_amount": "100", "note": "快照后分红",
+    })
+    assert response.status_code == 303
+    with connect() as conn:
+        position = get_positions(conn)[0]
+        assert position["valuation_cost"] == pytest.approx(37278.19)
+        assert position["broker_dividend_adjustment"] == pytest.approx(100)
+        receipt_id = conn.execute("SELECT id FROM receipts WHERE note='快照后分红'").fetchone()["id"]
+
+    client.post(f"/delete/receipt/{receipt_id}")
+    with connect() as conn:
+        assert get_positions(conn)[0]["valuation_cost"] == pytest.approx(37378.19)
+    client.post(f"/delete/transaction/{sell_id}")
+    with connect() as conn:
+        position = get_positions(conn)[0]
+        assert position["shares"] == pytest.approx(4300)
+        assert position["valuation_cost"] == pytest.approx(38227.19)
+        assert position["broker_base_cost"] == pytest.approx(33188.14)
+
+
 def test_existing_database_gains_broker_valuation_columns(tmp_path, monkeypatch):
     path = tmp_path / "legacy.db"
     with sqlite3.connect(path) as conn:

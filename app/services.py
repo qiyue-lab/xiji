@@ -66,6 +66,35 @@ def position_at(conn: sqlite3.Connection, security_id: int, as_of: str) -> dict:
     return calculate_position(security_transactions(conn, security_id), as_of)
 
 
+def broker_valuation(conn: sqlite3.Connection, security: sqlite3.Row | dict) -> dict:
+    """Roll a broker cost snapshot forward using subsequent net cash flows."""
+    base_cost = float(security["broker_cost"])
+    snapshot_date = security["broker_valuation_date"]
+    if not snapshot_date:
+        return {
+            "cost": base_cost, "base_cost": base_cost,
+            "trade_adjustment": 0.0, "dividend_adjustment": 0.0, "rolled": False,
+        }
+    trade_adjustment = float(conn.execute(
+        "SELECT COALESCE(SUM(CASE WHEN side='BUY' THEN shares*price+fee "
+        "ELSE fee-shares*price END),0) FROM transactions "
+        "WHERE security_id=? AND traded_on>?",
+        (security["id"], snapshot_date),
+    ).fetchone()[0])
+    dividend_adjustment = float(conn.execute(
+        "SELECT COALESCE(SUM(net_amount),0) FROM receipts "
+        "WHERE security_id=? AND received_on>?",
+        (security["id"], snapshot_date),
+    ).fetchone()[0])
+    return {
+        "cost": round(base_cost + trade_adjustment - dividend_adjustment, 6),
+        "base_cost": base_cost,
+        "trade_adjustment": trade_adjustment,
+        "dividend_adjustment": dividend_adjustment,
+        "rolled": abs(trade_adjustment) > 1e-8 or abs(dividend_adjustment) > 1e-8,
+    }
+
+
 def get_positions(conn: sqlite3.Connection, include_zero: bool = False) -> list[dict]:
     result = []
     securities = conn.execute(
@@ -81,7 +110,8 @@ def get_positions(conn: sqlite3.Connection, include_zero: bool = False) -> list[
         book_cost = position["cost"]
         book_unrealized = market_value - book_cost
         has_broker_cost = security["broker_cost"] is not None and position["shares"] > 0
-        valuation_cost = float(security["broker_cost"]) if has_broker_cost else book_cost
+        broker = broker_valuation(conn, security) if has_broker_cost else None
+        valuation_cost = broker["cost"] if broker else book_cost
         unrealized = market_value - valuation_cost
         result.append({
             **dict(security),
@@ -95,6 +125,10 @@ def get_positions(conn: sqlite3.Connection, include_zero: bool = False) -> list[
             "book_average_cost": position["average_cost"],
             "book_unrealized": book_unrealized,
             "has_broker_cost": has_broker_cost,
+            "broker_base_cost": broker["base_cost"] if broker else None,
+            "broker_trade_adjustment": broker["trade_adjustment"] if broker else 0.0,
+            "broker_dividend_adjustment": broker["dividend_adjustment"] if broker else 0.0,
+            "broker_cost_rolled": broker["rolled"] if broker else False,
             "unrealized": unrealized,
             "unrealized_pct": unrealized / valuation_cost * 100 if valuation_cost else 0,
             "fx_rate": rate,
